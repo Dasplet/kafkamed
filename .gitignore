@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+.env
+models/
+!models/.gitkeep
+data/heart.csv
+.DS_Store

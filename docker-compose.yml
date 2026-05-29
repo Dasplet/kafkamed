@@ -1,0 +1,104 @@
+services:
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.6.1
+    container_name: kafkamed-zookeeper
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    ports:
+      - "2181:2181"
+
+  kafka:
+    image: confluentinc/cp-kafka:7.6.1
+    container_name: kafkamed-kafka
+    depends_on:
+      - zookeeper
+    ports:
+      - "9092:9092"
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,PLAINTEXT_INTERNAL://0.0.0.0:29092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092,PLAINTEXT_INTERNAL://kafka:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_INTERNAL:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT_INTERNAL
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+
+  mongodb:
+    image: mongo:7
+    container_name: kafkamed-mongodb
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo_data:/data/db
+
+  trainer:
+    build:
+      context: .
+      dockerfile: trainer/Dockerfile
+    container_name: kafkamed-trainer
+    volumes:
+      - ./data:/app/data
+      - model_store:/app/models
+    environment:
+      DATASET_PATH: /app/data/heart.csv
+      FALLBACK_DATASET_PATH: /app/data/heart_sample.csv
+      MODEL_PATH: /app/models/heart_model.pkl
+      METRICS_PATH: /app/models/metrics.json
+
+  spark-consumer:
+    build:
+      context: .
+      dockerfile: consumer/Dockerfile
+    container_name: kafkamed-spark-consumer
+    depends_on:
+      - kafka
+      - mongodb
+      - trainer
+    volumes:
+      - model_store:/app/models
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      KAFKA_TOPIC: heart-records
+      MONGO_URI: mongodb://mongodb:27017
+      MONGO_DB: kafkamed
+      MONGO_COLLECTION: predictions
+      MODEL_PATH: /app/models/heart_model.pkl
+    restart: unless-stopped
+
+  producer:
+    build:
+      context: .
+      dockerfile: producer/Dockerfile
+    container_name: kafkamed-producer
+    depends_on:
+      - kafka
+    volumes:
+      - ./data:/app/data
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      KAFKA_TOPIC: heart-records
+      DATASET_PATH: /app/data/heart.csv
+      FALLBACK_DATASET_PATH: /app/data/heart_sample.csv
+      SEND_INTERVAL_SECONDS: 1
+    restart: unless-stopped
+
+  api:
+    build:
+      context: .
+      dockerfile: api/Dockerfile
+    container_name: kafkamed-api
+    depends_on:
+      - mongodb
+    ports:
+      - "5000:5000"
+    environment:
+      MONGO_URI: mongodb://mongodb:27017
+      MONGO_DB: kafkamed
+      MONGO_COLLECTION: predictions
+    restart: unless-stopped
+
+volumes:
+  mongo_data:
+  model_store:

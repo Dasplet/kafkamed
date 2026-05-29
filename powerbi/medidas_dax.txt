@@ -1,0 +1,9 @@
+Total Predicciones = COUNTROWS(predictions)
+
+Alertas Riesgo = CALCULATE(COUNTROWS(predictions), predictions[risk_label] = "riesgo")
+
+Alertas Sin Riesgo = CALCULATE(COUNTROWS(predictions), predictions[risk_label] = "sin riesgo")
+
+% Riesgo = DIVIDE([Alertas Riesgo], [Total Predicciones], 0)
+
+Probabilidad Promedio = AVERAGE(predictions[risk_probability])
